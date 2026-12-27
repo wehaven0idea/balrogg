@@ -322,3 +322,72 @@ Caveats:
 - The prototype holds whole frames in memory. Calculated need for a line-buffered
   version: 4-8 MB with band prediction, roughly 0.2 MB per band when streaming.
 - No packet-loss protection, no lossy mode, no rate control.
+
+## FPGA core for the Zynq-7020 (`rawz/`)
+
+`rawl` reworked for hardware: every band on its own, integer pixel path, one sample
+per clock, lossless. Verilog core, bit-exact C++ model with decoder, simulation
+testbench. The ARM side solves the prediction weights (`rawz_fit.h`).
+
+- Prediction: 5 weights per 512x64 tile, detector steps tracked per column.
+- Code: fixed Huffman-style tables (16 scales x 4 phases), scale chosen from the
+  neighbouring errors. This replaces rANS, which needs large reversal buffers.
+- Statistics: one in 37 samples, one multiplier. Strip k sets the weights of strip k+2,
+  so software has a whole strip (64 lines) to answer; the core waits if it is late.
+- Each 64-line strip is a packet carrying its own parameters. Detector steps restart
+  every 16 strips, so a lost packet costs at most the rest of that group (1024 lines).
+  Restarting every strip costs 0 to 1.5% on the tuning crops. The software decoder has
+  no loss recovery yet.
+
+Verification (Verilator): output identical to the model, and decoded exactly, on all 14
+full frames (each at one sample per clock) and on 8 synthetic cases (noise, extremes,
+constant, 1 line, 33 to 4096 samples wide), also with random stalls and three frames in
+a row. The testbench runs the real software side in the loop.
+
+Open tools (yosys, nextpnr-xilinx), XC7Z020-1:
+
+| | up to 4 bands, 16K samples per line group | up to 16 bands, 32K |
+| --- | --- | --- |
+| LUTs, estimated from cells, including LUT memory | about 2,200 (4%) | about 2,500 (5%) |
+| flip-flops | 2,030 (2%) | 2,050 (2%) |
+| DSP48 | 6 (3%) | 6 (3%) |
+| 36 Kb block RAM | 28 (20%) | 58 (41%) |
+| clock, multipliers built from LUTs | 110-130 MHz | not run |
+| clock, multipliers left out | 148-161 MHz | 161 MHz |
+
+A line group is one line of every band: bands x width must fit in 16K or 32K samples.
+
+| frame | CCSDS 122 | rawl streaming | rawz |
+| --- | --- | --- | --- |
+| phi_1402* | 5.877 | 5.476 (-6.8%) | 5.533 (-5.8%) |
+| phi_1420 | 5.934 | 5.375 (-9.4%) | 5.435 (-8.4%) |
+| phi_1437 | 4.735 | 4.165 (-12.0%) | 4.212 (-11.1%) |
+| phi_1466 | 5.551 | 5.135 (-7.5%) | 5.301 (-4.5%) |
+| phi_1489 | 6.362 | 6.107 (-4.0%) | 6.207 (-2.4%) |
+| s2_14_10_10* | 5.293 | 4.999 (-5.6%) | 5.057 (-4.5%) |
+| s2_14_10_20* | 6.464 | 6.200 (-4.1%) | 6.274 (-2.9%) |
+| s2_5_20_10 | 3.797 | 3.423 (-9.8%) | 3.485 (-8.2%) |
+| s2_5_20_20 | 4.141 | 3.795 (-8.4%) | 3.857 (-6.8%) |
+| s2_9_30_10 | 4.931 | 4.532 (-8.1%) | 4.578 (-7.2%) |
+| s2_9_30_20 | 4.272 | 3.899 (-8.7%) | 3.932 (-8.0%) |
+| venus_142 | 3.759 | 3.327 (-11.5%) | 3.419 (-9.1%) |
+| venus_227 | 3.797 | 3.316 (-12.7%) | 3.416 (-10.0%) |
+| venus_56* | 3.570 | 3.094 (-13.3%) | 3.189 (-10.7%) |
+| held-out phi | 5.646 | 5.196 (-8.0%) | 5.289 (-6.3%) |
+| held-out s2 | 4.285 | 3.912 (-8.7%) | 3.963 (-7.5%) |
+| held-out venus | 3.778 | 3.321 (-12.1%) | 3.417 (-9.6%) |
+| held-out all | 4.728 | 4.307 (-8.9%) | 4.384 (-7.3%) |
+
+`*` = tuning frame; `phi_1489` and `venus_227` are not clean, see `rawl` above.
+
+Caveats:
+
+- Never run on a board. nextpnr-xilinx cannot place registered DSP48 blocks, so the
+  complete design with DSPs has no timing result; the two clock rows bracket it only
+  loosely, vary by seed, and that tool's timing data is unofficial. Vivado is needed.
+- The testbench runs the ARM code on a PC; its time on a Zynq is not measured. AXI
+  wrappers and DMA are not included.
+- No upset protection: no ECC on the line memory, no scrubbing.
+- No power figure. No lossy mode or rate control.
+
+`rawz/build.sh` has the model, simulation, synthesis and place-and-route commands.
