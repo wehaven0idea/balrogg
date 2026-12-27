@@ -62,6 +62,40 @@ difference is 0.006.
 `pubfetch.py` and `pubcmp.py` hold the procedure; they expect the unpacked archive
 and the binaries in a working directory.
 
+## Second round: information outside the image
+
+These use the present `bandx.cpp`; everything above was measured with the version
+at commit 16bcc4e. Tuned on two blocks (Nile Delta June, Tram Chim); the figures
+below are for the others.
+
+**Hidden value grid.** Sentinel-2 L2A 10 m bands use some values far more than
+their neighbours (up to 98% even numbers in one band), the mark of a coarser
+rounding inside the L2A processor. L1C and the 20 m bands show little or none.
+Experts that learn which exact values occur bring the published 10 m benchmark to
+6.873 bits per sample, against 7.562 for the best CCSDS-123 (9.1% less), over the
+47 windows outside the tuning scenes. The 20 m bands reach 7.525 against 8.010
+(6.1%).
+
+**L2A from L1C.** L2A is computed from L1C. With L1C and the water-vapour and
+aerosol maps already decoded, L2A needs a fraction of its own bits. Five blocks
+from five scenes, 10 m and 20 m bands together, bits per sample:
+
+| data | CCSDS-123 | bandx alone | + other resolution | + earlier dates | + L1C |
+| --- | --- | --- | --- | --- | --- |
+| L1C | 7.051 | 6.748 | 6.663 | 6.309 | |
+| L2A | 7.723 | 7.236 | 7.153 | 6.802 | 2.483 |
+
+Storing both products, maps included, takes 40.1% less than CCSDS-123 on each
+(28% to 48% by scene), against 5.9% when bandx codes them separately.
+
+- "Other resolution" predicts the 20 m bands from the 10 m bands.
+- "Earlier dates" uses up to four earlier clear L2A images of the same place, so
+  decoding needs those images first.
+- Crops are 512x512 at 10 m and 256x256 at 20 m; every archive was decoded and
+  compared. `bigfetch.py`, `auxfetch.py`, `scenarios.py` and `scensum.py` hold the
+  procedure.
+- Tried without benefit: explicit moving averages of L1C for the adjacency effect.
+
 ## Caveats
 
 - CCSDS-123 is our own implementation of the predictor and sample-adaptive
@@ -70,6 +104,7 @@ and the binaries in a working directory.
 - The image codecs work band by band. No learned codec was run, and the CCSDS
   test corpus was not tested.
 - These are resampled Level-1 products, not raw instrument data.
+- The present version is roughly 1.3 to 1.6 times slower than the one timed here.
 - About 12 us per sample per core, for encoding and decoding alike.
 - Floating point: an archive decodes only with the same binary on a like CPU.
 - `bandx` reports sizes and checks the round trip in memory; it writes no file.

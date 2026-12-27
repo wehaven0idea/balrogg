@@ -8,7 +8,7 @@ def job(a):
     n,k=(512,'x10') if st=='set10' else (256,'x20'); x=z[k][:,r*n:(r+1)*n,c*n:(c+1)*n]
     p=f"{S}/win/{i}_{st}.raw"; x.astype('<u2').tofile(p); d="x".join(map(str,x.shape))
     run=lambda b,**e:subprocess.run([S+"/scripts/"+b,p,d,i],capture_output=True,text=True,env=dict(os.environ,**e)).stdout
-    m=float(run("c123p",K3="1")); t=min(float(run("c123p").split()[4]),float(run("c123p",REORD="1").split()[4])); b=run("bx3",CHECK="1"); os.remove(p)
+    m=float(run("ccsds123",K3="1")); t=min(float(run("ccsds123").split()[4]),float(run("ccsds123",REORD="1").split()[4])); b=run("bandx",CHECK="1"); os.remove(p)
     return i,st,pub[i][st]['LOSSLESS']['rate'],sa[i][st]['LOSSLESS'],m,t,float(b.split()[2]),'RT_OK' in b
 js=[(i,st) for i in pub for st in ('set10','set20') if st in pub[i]][:lim]
 with F.ThreadPoolExecutor(4) as ex, open(S+"/pub.txt","w") as f:
