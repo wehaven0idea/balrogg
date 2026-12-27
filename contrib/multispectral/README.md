@@ -52,13 +52,13 @@ per sample:
 
 | bands | published, adaptive arithmetic | published, standard coder | our CCSDS-123, tuned | bandx |
 | --- | --- | --- | --- | --- |
-| 10 m, 512x512x4 | 7.675 | 7.688 | 7.651 | 7.260 |
-| 20 m, 256x256x6 | 8.166 | 8.133 | 8.106 | 7.633 |
+| 10 m, 512x512x4 | 7.675 | 7.688 | 7.648 | 7.257 |
+| 20 m, 256x256x6 | 8.166 | 8.133 | 8.104 | 7.631 |
 
-bandx is smaller than the best CCSDS-123 figure in all 110 cases (0.1% to 11.5%),
+bandx is smaller than the best CCSDS-123 figure in all 110 cases (1.4% to 11.5%),
 and every one decodes exactly. At the authors' settings our CCSDS-123 differs
 from their standard-coder rate by a median of 0.00015 bit; the largest
-difference is 0.075, on a window we did not explain further.
+difference is 0.006.
 `pubfetch.py` and `pubcmp.py` hold the procedure; they expect the unpacked archive
 and the binaries in a working directory.
 
