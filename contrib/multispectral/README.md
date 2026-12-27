@@ -185,3 +185,75 @@ Caveats:
 - The probability tables are generated with libm at start-up; they need to be
   fixed constants before streams are exchanged between machines. There is no
   container format, and no protection against lost packets.
+
+## CCSDS 122.0-B: open-source coders and improvements (`idcx.cpp`)
+
+| implementation | licence | state |
+| --- | --- | --- |
+| [BPE.MOD](https://github.com/sptheoharis/BPE.MOD) (Univ. of Nebraska, updated by Alma Technologies) | own licence | encoder and decoder, used as baseline |
+| [xbarin02/ccsds](https://github.com/xbarin02/ccsds) | MIT | its README says stages after 1 are missing |
+| [ccsds122x0b2_impl](https://github.com/maxim-komlik/ccsds122x0b2_impl) | MIT | lossless only, not built here |
+| [Skooogi/ccsds-122.0-B-2](https://github.com/Skooogi/ccsds-122.0-B-2) | none stated | C encoder, sizes within 0.3% of BPE.MOD on 3 bands |
+
+BPE.MOD decoded the Skooogi stream for two of those three bands; the mismatch on
+the third was not investigated. No third-party code is copied here.
+
+`idcx` keeps the integer 9/7 wavelet and adds, all optional:
+
+1. Stripe removal: one whole-number offset per detector and 512 lines (`DS`).
+2. Band prediction in the wavelet domain: every subband from the aligned, decoded
+   earlier bands (`K`, `NEI`), least-squares weights sent per 640x64 tile.
+3. `ENT=1`: context-adaptive binary arithmetic coding of the bit planes instead of
+   the standard's Rice and variable-length codes.
+4. Lossy mode (`STOP` = lowest plane kept) with 3 extra fraction bits (`PS`), which
+   avoids the rounding noise of the integer wavelet.
+
+With `ENT=0`, steps 1-2 only produce an ordinary signed 16-bit image, because the
+integer wavelet is reversible. An unmodified CCSDS 122 coder compresses it.
+
+### Lossless, full raw frames, bits per sample
+
+`*` = used for tuning. Percentages are against CCSDS 122 (BPE.MOD, segments of 1024
+blocks; other sizes changed one test band by 0.1%). Both idcx variants were decoded and
+compared on all 14 frames, the first through the unmodified BPE.MOD decoder.
+
+| frame | CCSDS 122 | JPEG 2000 | preprocessing + CCSDS 122 | new coder, no preprocessing | both | CCSDS 123 | rawx |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| phi_1402* | 5.877 | 5.781 | 5.701 (-3.0%) | 5.572 (-5.2%) | 5.419 (-7.8%) | 5.676 | 5.360 |
+| phi_1420 | 5.934 | 5.839 | 5.701 (-3.9%) | 5.620 (-5.3%) | 5.402 (-9.0%) | 5.598 | 5.284 |
+| phi_1437 | 4.735 | 4.478 | 4.522 (-4.5%) | 4.339 (-8.4%) | 4.175 (-11.8%) | 4.449 | 4.172 |
+| phi_1466 | 5.551 | 5.445 | 5.393 (-2.8%) | 5.269 (-5.1%) | 5.137 (-7.4%) | 5.441 | 5.145 |
+| phi_1489 | 6.362 | 6.349 | 6.192 (-2.7%) | 6.073 (-4.5%) | 5.936 (-6.7%) | 6.492 | 5.913 |
+| s2_14_10_10* | 5.293 | 5.239 | 5.105 (-3.6%) | 5.044 (-4.7%) | 4.857 (-8.2%) | 5.138 | 4.678 |
+| s2_14_10_20* | 6.464 | 6.487 | 5.920 (-8.4%) | 6.218 (-3.8%) | 5.688 (-12.0%) | 6.341 | 5.396 |
+| s2_5_20_10 | 3.797 | 3.607 | 3.770 (-0.7%) | 3.490 (-8.1%) | 3.471 (-8.6%) | 3.562 | 3.349 |
+| s2_5_20_20 | 4.141 | 4.005 | 4.021 (-2.9%) | 3.866 (-6.6%) | 3.750 (-9.4%) | 4.039 | 3.507 |
+| s2_9_30_10 | 4.931 | 4.798 | 4.661 (-5.5%) | 4.620 (-6.3%) | 4.369 (-11.4%) | 4.624 | 4.143 |
+| s2_9_30_20 | 4.272 | 4.107 | 3.851 (-9.8%) | 3.951 (-7.5%) | 3.549 (-16.9%) | 4.025 | 3.341 |
+| venus_142 | 3.759 | 3.552 | 3.587 (-4.6%) | 3.423 (-8.9%) | 3.291 (-12.4%) | 3.799 | 3.048 |
+| venus_227 | 3.797 | 3.559 | 3.609 (-4.9%) | 3.457 (-8.9%) | 3.310 (-12.8%) | 3.779 | 3.052 |
+| venus_56* | 3.570 | 3.350 | 3.412 (-4.4%) | 3.229 (-9.5%) | 3.109 (-12.9%) | 3.545 | 2.851 |
+| held-out phi (4) | 5.645 | 5.528 | 5.452 (-3.4%) | 5.325 (-5.7%) | 5.162 (-8.6%) | 5.495 | 5.129 |
+| held-out s2 (4) | 4.285 | 4.129 | 4.076 (-4.9%) | 3.982 (-7.1%) | 3.785 (-11.7%) | 4.063 | 3.585 |
+| held-out venus (2) | 3.778 | 3.556 | 3.598 (-4.8%) | 3.440 (-8.9%) | 3.300 (-12.6%) | 3.789 | 3.050 |
+| held-out all (10) | 4.728 | 4.574 | 4.531 (-4.2%) | 4.411 (-6.7%) | 4.239 (-10.3%) | 4.581 | 4.095 |
+
+### Lossy, 640x832 crops of four held-out frames
+
+Size at equal root-mean-square error, against the better of the standard's two
+wavelets (`ccsds122_lossy.py`; standard curve interpolated):
+
+| crop | RMSE, change | RMSE, change | RMSE, change |
+| --- | --- | --- | --- |
+| phi_1489 | 0.83, -9.8% | 1.76, -15.1% | 3.90, -19.1% |
+| s2_5_20_20 | 0.94, -12.6% | 1.56, -21.5% | 2.67, -28.6% |
+| s2_9_30_10 | 0.97, -17.1% | 2.01, -25.5% | 3.60, -34.6% |
+| venus_227 | 0.94, -19.0% | 1.30, -42.6% | 1.60, -70.0% |
+
+The entropy coder alone gives 10-14% on the first three; below about 0.3 bit per
+sample the standard's fixed overhead inflates the gains.
+
+Caveats: quality is fixed, there is no rate control, and streams cannot be cut or
+lose a packet, because coder state runs through each band. Predicting from decoded bands also ties the bands together. The new coder takes
+about 0.6 us per sample on one core, BPE.MOD 0.2. Preprocessing in front of a
+standard coder was only tested lossless.
