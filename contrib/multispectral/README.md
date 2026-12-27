@@ -257,3 +257,68 @@ Caveats: quality is fixed, there is no rate control, and streams cannot be cut o
 lose a packet, because coder state runs through each band. Predicting from decoded bands also ties the bands together. The new coder takes
 about 0.6 us per sample on one core, BPE.MOD 0.2. Preprocessing in front of a
 standard coder was only tested lossless.
+
+## Lighter and faster than CCSDS 122 (`rawl.cpp`)
+
+Lossless only. Same frames and tuning split as above. 42 of 42 runs (14 frames, three
+settings) decoded exactly; AVX-512, AVX2 and scalar builds share one stream format.
+
+- 5 inputs from the band itself and, by default, 6 from one other band; weights are
+  solved per 320x64 tile and sent. `rawx` uses up to 38 inputs from three bands.
+- The encoder never waits for its own output, so prediction runs in SIMD.
+- Table-driven rANS, 16 interleaved lanes, 128 contexts; tables chosen per 64 lines.
+- Streaming setting: weights and tables come from the previous strip, 16-line blocks.
+
+Bits per sample, change against CCSDS 122 (BPE.MOD):
+
+| frame | CCSDS 122 | rawx | rawl | rawl, bands alone | rawl, streaming |
+| --- | --- | --- | --- | --- | --- |
+| phi_1402* | 5.877 | 5.360 | 5.434 (-7.5%) | 5.454 (-7.2%) | 5.476 (-6.8%) |
+| phi_1420 | 5.934 | 5.284 | 5.329 (-10.2%) | 5.361 (-9.7%) | 5.375 (-9.4%) |
+| phi_1437 | 4.735 | 4.172 | 4.162 (-12.1%) | 4.150 (-12.3%) | 4.165 (-12.0%) |
+| phi_1466 | 5.551 | 5.145 | 5.120 (-7.8%) | 5.116 (-7.8%) | 5.135 (-7.5%) |
+| phi_1489 | 6.362 | 5.913 | 6.034 (-5.2%) | 6.068 (-4.6%) | 6.107 (-4.0%) |
+| s2_14_10_10* | 5.293 | 4.678 | 4.775 (-9.8%) | 4.979 (-5.9%) | 4.999 (-5.5%) |
+| s2_14_10_20* | 6.464 | 5.396 | 5.479 (-15.2%) | 6.165 (-4.6%) | 6.200 (-4.1%) |
+| s2_5_20_10 | 3.797 | 3.349 | 3.374 (-11.1%) | 3.404 (-10.3%) | 3.423 (-9.8%) |
+| s2_5_20_20 | 4.141 | 3.507 | 3.542 (-14.5%) | 3.758 (-9.3%) | 3.795 (-8.4%) |
+| s2_9_30_10 | 4.931 | 4.143 | 4.206 (-14.7%) | 4.510 (-8.5%) | 4.532 (-8.1%) |
+| s2_9_30_20 | 4.272 | 3.341 | 3.398 (-20.5%) | 3.860 (-9.6%) | 3.899 (-8.7%) |
+| venus_142 | 3.759 | 3.048 | 3.284 (-12.6%) | 3.295 (-12.3%) | 3.327 (-11.5%) |
+| venus_227 | 3.797 | 3.052 | 3.278 (-13.7%) | 3.293 (-13.3%) | 3.316 (-12.7%) |
+| venus_56* | 3.570 | 2.851 | 3.056 (-14.4%) | 3.067 (-14.1%) | 3.094 (-13.3%) |
+| held-out phi | 5.646 | 5.128 | 5.161 (-8.6%) | 5.174 (-8.4%) | 5.196 (-8.0%) |
+| held-out s2 | 4.285 | 3.585 | 3.630 (-15.3%) | 3.883 (-9.4%) | 3.912 (-8.7%) |
+| held-out venus | 3.778 | 3.050 | 3.281 (-13.1%) | 3.294 (-12.8%) | 3.321 (-12.1%) |
+| held-out all | 4.728 | 4.095 | 4.173 (-11.7%) | 4.281 (-9.4%) | 4.307 (-8.9%) |
+| held-out without phi_1489, venus_227 | 4.640 | 3.999 | 4.052 (-12.7%) | 4.182 (-9.9%) | 4.206 (-9.3%) |
+
+`phi_1489` and `venus_227` are not clean held-out frames for `rawl`: they were looked
+at while fixing how large errors are coded and adding one input. The last row leaves
+them out.
+
+Speed, one 2.1 GHz Xeon core, CPU time of the whole process, best of 3, million
+samples/s (encode / decode). CCSDS 122 is timed on every third band:
+
+| build | Sentinel-2, 4 bands | VENuS, 12 bands |
+| --- | --- | --- |
+| BPE.MOD, -O2, no vectorizing | 6.5 / 7.3 | 7.3 / 8.1 |
+| BPE.MOD, -O3 -march=native | 7.2 / 7.2 | 9.0 / 9.1 |
+| rawl scalar, -O2, no vectorizing | 34.9 / 29.1 | 30.8 / 31.0 |
+| rawl AVX2 | 44.2 / 32.0 | 50.2 / 34.6 |
+| rawl AVX-512 | 80.4 / 34.8 | 66.0 / 31.7 |
+| rawl AVX-512, bands alone | 94.7 / 34.2 | 103.4 / 41.4 |
+
+Instructions per sample to encode (callgrind, scalar builds, one small Sentinel-2
+crop): BPE.MOD 1000, `rawl` 407, bands alone 289.
+
+Caveats:
+
+- BPE.MOD is a reference-style program, not a tuned one. A vectorized CCSDS 122
+  encoder (maxim-komlik's) exists and was not built or timed.
+- On an FPGA, "lighter" is not shown. CCSDS 122 needs almost no multiplications; `rawl`
+  needs about 11 per sample to predict, plus the sampled weight fit, which uses floating
+  point in the encoder.
+- The prototype holds whole frames in memory. Calculated need for a line-buffered
+  version: 4-8 MB with band prediction, roughly 0.2 MB per band when streaming.
+- No packet-loss protection, no lossy mode, no rate control.
