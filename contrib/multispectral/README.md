@@ -391,3 +391,24 @@ Caveats:
 - No power figure. No lossy mode or rate control.
 
 `rawz/build.sh` has the model, simulation, synthesis and place-and-route commands.
+
+## Against general-purpose codecs (`general_codecs.py`)
+
+Ten frames not used for tuning, central 960-1024 lines, all bands, bits per sample. JPEG XL and JPEG-LS
+come from the `imagecodecs` package and code each band alone. Everything decoded exactly
+except CCSDS 122, whose output was not decoded in this run.
+
+| codec | phi (4) | s2 (4) | venus (2) | all | encode, Msamples/s, one core |
+| --- | --- | --- | --- | --- | --- |
+| rawx | 5.135 | 3.565 | 3.097 | 4.099 | 3 |
+| rawl | 5.164 | 3.601 | 3.269 | 4.160 | 66-80 (AVX-512) |
+| rawl, bands alone | 5.176 | 3.834 | 3.284 | 4.261 | 95-103 (AVX-512) |
+| rawz | 5.312 | 3.921 | 3.395 | 4.372 | FPGA core |
+| JPEG XL, effort 7 | 5.441 | 3.898 | 3.283 | 4.392 | 2-3 |
+| JPEG XL, effort 3 | 5.437 | 3.942 | 3.370 | 4.425 | 14-17 |
+| JPEG-LS | 5.441 | 4.089 | 3.638 | 4.540 | 37-51 |
+| CCSDS 122 (BPE.MOD) | 5.637 | 4.244 | 3.753 | 4.703 | 7-9 |
+
+JPEG speeds were measured with four processes running at once, the others alone, so
+they are only roughly comparable. JPEG XL effort 9 was tried on the four small tuning
+crops: 0.8% smaller than effort 7 on one, 0.3 to 1.2% larger on three.
