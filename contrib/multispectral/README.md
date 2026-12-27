@@ -119,3 +119,69 @@ CHECK=1 ./bandx work/data/l8_iowa_8x1024x1024.raw 8x1024x1024 l8_iowa
 REORD=1 ./ccsds123 work/data/l8_iowa_8x1024x1024.raw 8x1024x1024 l8_iowa
 python3 base.py work/data/l8_iowa_8x1024x1024.raw
 ```
+
+## Raw sensor frames, for on-board use (`rawx.cpp`)
+
+Raw push-broom frames differ from products in two ways: bands see the same
+ground up to hundreds of lines apart, and every detector has its own response,
+which leaves vertical stripes. Without alignment, CCSDS-123 gets almost nothing
+from the other bands.
+
+`rawx` codes samples with integer arithmetic:
+
+- Bands are matched by a constant whole-pixel offset, read through line buffers.
+- A running estimate of the step between adjacent detectors, per band, removes
+  stripes from the neighbours used in the prediction.
+- 38 inputs at most: 5 neighbours, and from each of 3 coded bands 6 samples and
+  5 prediction errors, including samples ahead of the current position.
+- Weights are solved by the encoder per 320x64 tile and sent (12 bits each,
+  0.013-0.020 bit per sample in total). No sample-to-sample weight feedback.
+  `MODE=2` is the alternative with two backward-adaptive NLMS filters.
+- One range coder with a logistic or Gaussian table chosen by context.
+
+Bits per sample. `*` marks scenes used for tuning. CCSDS is the best of 30
+settings per scene. "aligned" gives CCSDS the same band offsets on the common
+area. "Golomb" replaces the range coder with a Golomb-Rice size estimate (no
+bitstream written). All rawx streams were decoded and compared, in both modes.
+
+| frame | CCSDS-123 | rawx | rawx Golomb | rawx adaptive | CCSDS aligned | rawx aligned |
+| --- | --- | --- | --- | --- | --- | --- |
+| phi_1402* | 5.676 | 5.360 (-5.6%) | 5.553 (-2.2%) | 5.364 | 5.649 | 5.359 (-5.1%) |
+| phi_1420 | 5.598 | 5.284 (-5.6%) | 5.399 (-3.6%) | 5.295 | 5.579 | 5.282 (-5.3%) |
+| phi_1437 | 4.449 | 4.172 (-6.2%) | 4.323 (-2.8%) | 4.136 | 4.449 | 4.172 (-6.2%) |
+| phi_1466 | 5.441 | 5.145 (-5.4%) | 5.342 (-1.8%) | 5.138 | 5.460 | 5.145 (-5.8%) |
+| phi_1489 | 6.492 | 5.913 (-8.9%) | 6.084 (-6.3%) | 5.941 | 6.405 | 5.909 (-7.8%) |
+| s2_14_10_10* | 5.138 | 4.678 (-8.9%) | 4.819 (-6.2%) | 4.747 | 5.027 | 4.646 (-7.6%) |
+| s2_14_10_20* | 6.341 | 5.396 (-14.9%) | 5.535 (-12.7%) | 5.433 | 5.905 | 5.341 (-9.6%) |
+| s2_5_20_10 | 3.562 | 3.349 (-6.0%) | 3.532 (-0.8%) | 3.370 | 3.383 | 3.208 (-5.2%) |
+| s2_5_20_20 | 4.039 | 3.507 (-13.2%) | 3.680 (-8.9%) | 3.546 | 3.986 | 3.559 (-10.7%) |
+| s2_9_30_10 | 4.624 | 4.143 (-10.4%) | 4.276 (-7.5%) | 4.195 | 4.482 | 4.131 (-7.8%) |
+| s2_9_30_20 | 4.025 | 3.341 (-17.0%) | 3.514 (-12.7%) | 3.363 | 3.565 | 3.272 (-8.2%) |
+| venus_142 | 3.799 | 3.048 (-19.8%) | 3.199 (-15.8%) | 3.145 | 3.461 | 3.016 (-12.9%) |
+| venus_227 | 3.779 | 3.052 (-19.2%) | 3.200 (-15.3%) | 3.198 | 3.512 | 3.033 (-13.6%) |
+| venus_56* | 3.545 | 2.851 (-19.6%) | 3.005 (-15.2%) | 2.932 | 3.261 | 2.832 (-13.1%) |
+
+Means over the ten held-out frames, and cost of removing one part (`K=0`: no other
+bands, `NOSH`: no alignment, `CO=0`: no stripe removal, `RS=0`: no errors of other bands):
+
+```
+HELD-OUT phi 4 ccsds 5.495 tile 5.129 -6.7% golomb -3.8% adaptive -6.7% | aligned ccsds 5.473 tile 5.127 -6.3% golomb -3.4% {'K=0': '+1.2%', 'NOSH=1': '+1.4%', 'CO=0': '+1.8%', 'RS=0': '+0.2%'}
+HELD-OUT s2 4 ccsds 4.063 tile 3.585 -11.8% golomb -7.7% adaptive -10.9% | aligned ccsds 3.854 tile 3.543 -8.1% golomb -3.7% {'K=0': '+8.1%', 'NOSH=1': '+8.9%', 'CO=0': '+0.3%', 'RS=0': '+0.8%'}
+HELD-OUT venus 2 ccsds 3.789 tile 3.050 -19.5% golomb -15.6% adaptive -16.3% | aligned ccsds 3.487 tile 3.025 -13.3% golomb -8.9% {'K=0': '+7.4%', 'NOSH=1': '+8.5%', 'CO=0': '+3.4%', 'RS=0': '+0.2%'}
+HELD-OUT all 10 ccsds 4.581 tile 4.095 -10.6% golomb -7.1% adaptive -9.8% | aligned ccsds 4.428 tile 4.073 -8.0% golomb -4.4% {'K=0': '+4.5%', 'NOSH=1': '+5.1%', 'CO=0': '+1.5%', 'RS=0': '+0.4%'}
+```
+
+Sources (Zenodo): PhiSat-2 L0 18746355, Sentinel-2 raw (THRawS) 8367083, VENuS L0
+14174195. `raw_fetch*.py`, `raw_prep.py` (crops, offsets), `raw_align.py`.
+
+Caveats:
+
+- Sentinel-2 raw frames were already lossy-compressed on board, then decoded, so
+  they are not what a compressor on that satellite would see.
+- Offsets are estimated offline by phase correlation. On board they would come
+  from the instrument geometry.
+- One core of a cloud CPU: about 0.7 us per sample to encode (0.26 with `SUB=8`,
+  0.4% larger on one frame) and 0.07 to decode. No FPGA design was made.
+- The probability tables are generated with libm at start-up; they need to be
+  fixed constants before streams are exchanged between machines. There is no
+  container format, and no protection against lost packets.
