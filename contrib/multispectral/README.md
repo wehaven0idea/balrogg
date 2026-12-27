@@ -43,11 +43,30 @@ three sites are held out. All bandx archives were decoded and compared.
 Ablation, held-out sites, 384x384 crops: full 7.843; one predictor only 7.943;
 no neighbours from other bands 7.925; no other bands at all 8.781.
 
+## Check against published rates
+
+Bui and Le (Zenodo 10.5281/zenodo.25037743, December 2026) publish lossless
+CCSDS-123 rates for 55 Sentinel-2 L2A windows from 9 regions. We fetched the same
+pixels from AWS and ran bandx with the settings frozen beforehand. Means in bits
+per sample:
+
+| bands | published, adaptive arithmetic | published, standard coder | our CCSDS-123, tuned | bandx |
+| --- | --- | --- | --- | --- |
+| 10 m, 512x512x4 | 7.675 | 7.688 | 7.651 | 7.260 |
+| 20 m, 256x256x6 | 8.166 | 8.133 | 8.106 | 7.633 |
+
+bandx is smaller than the best CCSDS-123 figure in all 110 cases (0.1% to 11.5%),
+and every one decodes exactly. At the authors' settings our CCSDS-123 differs
+from their standard-coder rate by a median of 0.00015 bit; the largest
+difference is 0.075, on a window we did not explain further.
+`pubfetch.py` and `pubcmp.py` hold the procedure; they expect the unpacked archive
+and the binaries in a working directory.
+
 ## Caveats
 
 - CCSDS-123 is our own implementation of the predictor and sample-adaptive
-  coder. It counts bits, has no decoder and was not checked against reference
-  vectors. The column is the best of 16 settings and two band orders per stack.
+  coder. It counts bits and has no decoder; it was checked only against the
+  published rates above. The first table's column is the best of 16 settings and two band orders per stack.
 - The image codecs work band by band. No learned codec was run, and the CCSDS
   test corpus was not tested.
 - These are resampled Level-1 products, not raw instrument data.

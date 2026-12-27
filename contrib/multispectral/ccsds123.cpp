@@ -8,7 +8,7 @@ typedef long long i64; using namespace std;
 int NZ,NY,NX; vector<uint16_t> I;
 static inline i64 S(int z,int y,int x){return I[((size_t)z*NY+y)*NX+x];}
 double run(int P,int Om,int vmax,int tl,bool full){
-  const int D=16,vmin=-1,Umax=18,g0=1,gs=6,K=5; const i64 smid=1<<15,smax=65535; i64 bits=0;
+  const int D=16,vmin=-1,Umax=18,g0=1,gs=6,K=getenv("K3")?3:5; const i64 smid=1<<15,smax=65535; i64 bits=0;
   vector<vector<int>> dc(NZ,vector<int>(NX*(size_t)NY));
   for(int z=0;z<NZ;z++){int Pz=min(z,P),C=Pz+(full?3:0); vector<i64> W(C+1),U(C+1);
     i64 w=(7ll<<Om)/8; int o=full?3:0; for(int i=0;i<Pz;i++){W[o+i]=w;w/=8;}
@@ -31,6 +31,7 @@ double run(int P,int Om,int vmax,int tl,bool full){
   return (double)bits/((double)NZ*NY*NX);}
 int main(int c,char**v){sscanf(v[2],"%dx%dx%d",&NZ,&NY,&NX);I.resize((size_t)NZ*NY*NX);FILE*f=fopen(v[1],"rb");if(fread(I.data(),2,I.size(),f)!=I.size())return 1;
   vector<int> o; if(NZ==4)o={3,2,1,0}; if(NZ==8)o={4,3,2,1,0,5,6,7}; if(o.size()&&getenv("REORD")){auto J=I;size_t n=(size_t)NY*NX;for(int z=0;z<NZ;z++)copy(J.begin()+o[z]*n,J.begin()+(o[z]+1)*n,I.begin()+z*n);}
+  if(getenv("K3")){auto J=I;size_t n=(size_t)NY*NX;copy(J.begin()+n,J.begin()+2*n,I.begin());copy(J.begin(),J.begin()+n,I.begin()+n);printf("%.6f\n",run(3,19,3,6,true));return 0;}
   double b=99,d=run(3,19,3,6,true);char bs[99]="";
   for(int full=0;full<2;full++)for(int P:{3,NZ-1})for(int vm:{1,3,5,7}){double r=run(P,19,vm,6,full);if(r<b){b=r;sprintf(bs,"full%d,P%d,vmax%d",full,P,vm);}}
   printf("%s ccsds_default %.4f ccsds_best %.4f %s\n",v[3],d,b,bs);}
