@@ -412,3 +412,40 @@ except CCSDS 122, whose output was not decoded in this run.
 JPEG speeds were measured with four processes running at once, the others alone, so
 they are only roughly comparable. JPEG XL effort 9 was tried on the four small tuning
 crops: 0.8% smaller than effort 7 on one, 0.3 to 1.2% larger on three.
+
+## Rounding to the sensor noise (`nearq.py`): not lossless
+
+Is there hidden structure left in the lossless residual? A check of five frames (unused or
+uneven codes, periodic patterns, correlation between bands read at the same instant) found
+no sizeable structure common to them. On phi, lossless `rawl` needs 5.16 bits per sample and the
+estimated noise alone needs 4.50, so at most about 13% is left there without loss.
+
+`nearq.py` rounds counts before an unchanged `rawl` or `rawz`. The step follows the noise:
+`s1` = one noise standard deviation, `s2` = two, `m1` = flat error of at most 1 count.
+Held-out frames, bits per sample (JPEG-LS uses its own near-lossless mode for `m1`):
+
+| | phi (4) | s2 (4) | venus (2) | all | added noise phi / s2 / venus |
+| --- | --- | --- | --- | --- | --- |
+| rawl lossless | 5.161 | 3.630 | 3.281 | 4.173 | 0 |
+| rawl `s1` | 2.857 | 3.365 | 3.077 | 3.104 | 3.8 / 1.8 / 1.1% |
+| rawl `s2` | 1.973 | 2.516 | 2.452 | 2.286 | 14.7 / 13.8 / 11.9% |
+| rawl `m1` | 3.634 | 2.190 | 1.971 | 2.724 | 1.4 / 25.8 / 45.1% |
+| rawz lossless | 5.289 | 3.963 | 3.417 | 4.384 | 0 |
+| rawz `s1` | 3.003 | 3.691 | 3.210 | 3.320 | as rawl |
+| rawz `s2` | 2.145 | 2.840 | 2.589 | 2.512 | as rawl |
+| JPEG-LS `m1` | 3.955 | 2.635 | 2.161 | 3.068 | |
+| JPEG-LS after `s1` | 3.241 | 3.872 | 3.458 | 3.537 | as rawl |
+
+All 14 frames were rounded, coded, decoded exactly and restored within the expected error.
+Tables cost at most 0.016 bits per sample, not included above.
+
+Caveats:
+
+- The noise model (variance proportional to signal) is estimated from the images, taking the
+  lowest value over all frames of a sensor, held-out ones included. No dark or flat-field data
+  was available. If it is too high, the real added noise is larger than shown.
+- `m1` is unsafe on dim bands. On VENuS the error is as large as the noise and does not average
+  out: the mean of 16x16 blocks is off by 3 to 4 times its own noise. `s2` there is off by
+  about 1.2 times, `s1` by 0.2.
+- Effect on real products (indices, classification, calibration) was not tested.
+- The rounding stage is Python and not in the Verilog core.
