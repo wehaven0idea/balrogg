@@ -449,3 +449,37 @@ Caveats:
   about 1.2 times, `s1` by 0.2.
 - Effect on real products (indices, classification, calibration) was not tested.
 - The rounding stage is Python and not in the Verilog core.
+
+## Radiometric effect on Sentinel-2 (`s2_radiometry.py`, `s2_radiometry_frames.py`)
+
+First layer only, noise steps taken from ESA's measured SNR instead of the images. SNR at
+Lref, simulated exactly for Gaussian noise and a 12-bit converter:
+
+| band | required | measured noise, lossless | step 1 sigma | step 2 sigma |
+| --- | --- | --- | --- | --- |
+| B1 | 129 | 1185 | 1185 | 1185 |
+| B2 | 154 | 204 | 193 | 187 |
+| B3 | 168 | 233 | 224 | 200 |
+| B4 | 142 | 216 | 206 | 178 |
+| B5 | 117 | 239 | 233 | 199 |
+| B6 | 89 | 217 | 208 | 190 |
+| B7 | 105 | 222 | 214 | 210 |
+| B8 | 174 | 220 | 212 | 186 |
+| B8A | 72 | 158 | 154 | 135 |
+| B9 | 114 | 153 | 153 | 153 |
+| B10 | 50 | 369 | 369 | 323 |
+| B11 | 100 | 151 | 151 | 150 |
+| B12 | 100 | 202 | 202 | 226 |
+
+Lossless values are below ESA's figures where rounding to whole counts matters (B1, B9).
+At 1 sigma, B1, B9 and B12 are not rounded at Lref: their noise is under one count.
+
+On the six raw frames (B2-B8A), step 1 sigma: added noise at most 3.6%, means of 100x100
+pixel blocks off by at most 0.023% (99th percentile), detector columns by at most 0.024%,
+error at most 1.5 counts. `rawl` average 3.830 bits per sample against 4.129 lossless (-7%);
+step 2 sigma gives 2.945 (-29%) with 13-15% more noise and block means within 0.09%.
+
+Caveats: ESA values were read from search extracts, not the reports. The metadata noise model
+(ALPHA, BETA) implies B2 SNR near 100, below the requirement, so it was not used. A noise
+model two times too high turns step 1 sigma into step 2 sigma. L1C, L2A, SWIR frames and
+products were not tested.
