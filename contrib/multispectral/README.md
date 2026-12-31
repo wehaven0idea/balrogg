@@ -483,3 +483,29 @@ Caveats: ESA values were read from search extracts, not the reports. The metadat
 (ALPHA, BETA) implies B2 SNR near 100, below the requirement, so it was not used. A noise
 model two times too high turns step 1 sigma into step 2 sigma. L1C, L2A, SWIR frames and
 products were not tested.
+
+## Noise-scaled rounding against fixed-rate CCSDS 122 (`lossy_vs_ccsds122.py`)
+
+Sentinel-2 uses MRCPB, a lossy wavelet and bit-plane coder at about 4 to 5 bits per sample.
+Fixed-rate CCSDS 122 (BPE.MOD, 9/7 float wavelet, detector columns evened out first) is the
+nearest open stand-in, not the same coder. Central 1024 lines of the four held-out phi frames.
+Error is RMS error over sensor noise.
+
+| frame | rawl step 1 sigma: bits, error, added noise | CCSDS 122 at 4 bits: bits, error, added noise | CCSDS 122 bits for the rawl error |
+| --- | --- | --- | --- |
+| phi_1420 | 3.037, 0.286, 4.0% | 4.000, 0.242, 2.9% | 3.75 |
+| phi_1437 | 2.392, 0.277, 3.8% | 4.000, 0.143, 1.0% | 2.95 |
+| phi_1466 (one band dead) | 2.721, 0.268, 3.5% | 3.524, 0.204, 2.1% | 3.19 |
+| phi_1489 | 3.316, 0.277, 3.8% | 4.000, 0.286, 4.0% | just over 4 |
+
+- At equal error `rawl` is 15 to 19% smaller (three frames; the fourth is out of range, about 17%).
+  At step 2 sigma it is 13 to 23% smaller.
+- Largest error: 0.5 sigma for `rawl` by design, 0.8 to 2.6 sigma for CCSDS 122 at 4 bits.
+- Means of 100x100 blocks: both within 0.01%, CCSDS 122 at 4 bits slightly closer on three frames.
+- The integer 9/7 wavelet and skipping the column step were both worse.
+- Fixed rate gives a predictable size; `rawl` varies by frame.
+- BPE.MOD built with -O3 -march=native crashed on decode here; its normal build was used.
+
+`wavelet_trace.py` compares diagonal with axial high-frequency noise in smooth blocks. phi and
+venus are mostly 0.8 to 1.0, the Sentinel-2 frames 0.2 to 0.9: consistent with earlier lossy
+wavelet coding on Sentinel-2 and no sign of it on phi. It is an indication, not proof.
